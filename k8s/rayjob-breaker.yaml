@@ -1,0 +1,176 @@
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: smaas-benchmark-breaker
+  namespace: smaas-benchmark
+  labels:
+    app.kubernetes.io/name: smaas-accelerate
+    app.kubernetes.io/instance: smaas-benchmark-breaker
+    app.kubernetes.io/component: rayjob
+    app.kubernetes.io/part-of: smaas-benchmark
+    app.kubernetes.io/managed-by: kuberay-operator
+spec:
+  entrypoint: >-
+    python3 /app/run.py --work-dir /results --samples 1024 --epochs 50
+    --device cuda
+  shutdownAfterJobFinishes: true
+  ttlSecondsAfterFinished: 120
+  submissionMode: K8sJobMode
+  rayClusterSpec:
+    rayVersion: "2.59.0"
+    enableInTreeAutoscaling: false
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: "0.0.0.0"
+        num-cpus: "2"
+        num-gpus: "0"
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: smaas-accelerate
+            app.kubernetes.io/instance: smaas-breaker-head
+            app.kubernetes.io/component: head
+            app.kubernetes.io/part-of: smaas-benchmark
+            app.kubernetes.io/managed-by: kuberay-operator
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ray-head
+              image: REGISTRY/smaas-benchmark-accelerate:TAG
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              env:
+                - name: RAY_enable_metrics_collection
+                  value: "0"
+              resources:
+                requests:
+                  cpu: "1000m"
+                  memory: "2Gi"
+                  ephemeral-storage: "2Gi"
+                limits:
+                  cpu: "2000m"
+                  memory: "4Gi"
+                  ephemeral-storage: "8Gi"
+              livenessProbe:
+                httpGet:
+                  path: /api/local_raylet_healthz
+                  port: 52365
+                initialDelaySeconds: 30
+                periodSeconds: 10
+                timeoutSeconds: 5
+                failureThreshold: 3
+              readinessProbe:
+                httpGet:
+                  path: /api/local_raylet_healthz
+                  port: 52365
+                initialDelaySeconds: 15
+                periodSeconds: 5
+                timeoutSeconds: 3
+                failureThreshold: 2
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+                - name: shm
+                  mountPath: /dev/shm
+                - name: results
+                  mountPath: /results
+          volumes:
+            - name: tmp
+              emptyDir: {}
+            - name: shm
+              emptyDir:
+                medium: Memory
+                sizeLimit: 4Gi
+            - name: results
+              persistentVolumeClaim:
+                claimName: smaas-results-pvc
+    workerGroupSpecs:
+      - groupName: breaker-gpu
+        replicas: 1
+        minReplicas: 0
+        maxReplicas: 2
+        rayStartParams:
+          num-gpus: "1"
+        template:
+          metadata:
+            labels:
+              app.kubernetes.io/name: smaas-accelerate
+              app.kubernetes.io/instance: smaas-breaker-worker
+              app.kubernetes.io/component: worker
+              app.kubernetes.io/part-of: smaas-benchmark
+              app.kubernetes.io/managed-by: kuberay-operator
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 10001
+              runAsGroup: 10001
+              fsGroup: 10001
+              seccompProfile:
+                type: RuntimeDefault
+            nodeSelector:
+              karpenter.sh/nodepool: smaas-gpu-burst
+            tolerations:
+              - key: nvidia.com/gpu
+                operator: Exists
+                effect: NoSchedule
+            containers:
+              - name: ray-worker
+                image: REGISTRY/smaas-benchmark-accelerate:TAG
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: ["ALL"]
+                resources:
+                  requests:
+                    cpu: "2000m"
+                    memory: "8Gi"
+                    nvidia.com/gpu: "1"
+                    ephemeral-storage: "4Gi"
+                  limits:
+                    cpu: "4000m"
+                    memory: "16Gi"
+                    nvidia.com/gpu: "1"
+                    ephemeral-storage: "12Gi"
+                livenessProbe:
+                  httpGet:
+                    path: /api/local_raylet_healthz
+                    port: 52365
+                  initialDelaySeconds: 30
+                  periodSeconds: 10
+                  timeoutSeconds: 5
+                  failureThreshold: 3
+                readinessProbe:
+                  httpGet:
+                    path: /api/local_raylet_healthz
+                    port: 52365
+                  initialDelaySeconds: 15
+                  periodSeconds: 5
+                  timeoutSeconds: 3
+                  failureThreshold: 2
+                volumeMounts:
+                  - name: tmp
+                    mountPath: /tmp
+                  - name: shm
+                    mountPath: /dev/shm
+                  - name: results
+                    mountPath: /results
+            volumes:
+              - name: tmp
+                emptyDir: {}
+              - name: shm
+                emptyDir:
+                  medium: Memory
+                  sizeLimit: 8Gi
+              - name: results
+                persistentVolumeClaim:
+                  claimName: smaas-results-pvc

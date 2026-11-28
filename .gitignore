@@ -1,0 +1,40 @@
+# Byte-compiled & C extensions
+__pycache__/
+*.py[codz]
+*$py.class
+*.so
+
+# Distribution, packaging & PyInstaller
+build/
+dist/
+*.egg-info/
+*.egg
+wheels/
+*.manifest
+*.spec
+
+# Unit tests, coverage & type checking
+htmlcov/
+.tox/
+.coverage
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environments & secrets
+.env
+!.env.example
+.venv
+venv/
+ENV/
+
+# Jupyter & Documentation
+.ipynb_checkpoints/
+docs/_build/
+
+# IDEs & OS files
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
