@@ -22,7 +22,7 @@ classification: 🟢🛡️ General
 # 📌 SMaaS Benchmark Accelerate: Circuit Breaker GP Surrogate
 
 > **Status:** Runnable synthetic benchmark with a real-data ingestion contract.  
-> **Runtime target:** Kubernetes GPU spot node using `smaas-base:latest`.
+> **Runtime target:** Kubernetes GPU spot node using `smaas-base:latest`; CPU smoke is an explicit alternative.
 
 ## 🎯 TL;DR
 
@@ -67,10 +67,34 @@ Production-shaped local run:
 
 ```bash
 docker build \
-  --build-arg SMAAS_BASE_IMAGE=smaas-base:latest \
   -t smaas-benchmark-accelerate:latest \
   code/smaas-benchmark-accelerate
 ```
+
+The default image uses `smaas-base:latest` and runs the existing 1024-sample,
+50-epoch CUDA workload. That base must be available to the builder.
+To build and run a separate CPU synthetic smoke image:
+
+```bash
+docker build \
+  --build-arg SMAAS_BASE_IMAGE=python:3.11-slim-bookworm@sha256:a83ba18aef0f865b1a4a611c2cf460fe446f2795673bbb9fe43be570439e3b39 \
+  -t smaas-benchmark-accelerate:cpu \
+  code/smaas-benchmark-accelerate
+
+docker run --rm --cpus=1 --memory=2g \
+  --env OMP_NUM_THREADS=1 --env MKL_NUM_THREADS=1 --env OPENBLAS_NUM_THREADS=1 \
+  --mount type=bind,source=/absolute/path/to/writable-results,target=/results \
+  smaas-benchmark-accelerate:cpu --work-dir /results --smoke-test --device cpu
+```
+
+The smoke writes Parquet, Arrow, `breaker-gp.pt`, and `run-report.json` under
+`/results`. Bind-mounted results must be writable by container UID 10001.
+The CPU alternative pins its base image, and PyTorch is pinned in the Dockerfile;
+other dependencies remain constrained ranges, not a lockfile.
+The default PyPI PyTorch distribution includes CUDA dependencies on Linux.
+Use `--device cuda` with a compatible GPU-enabled container runtime, or build
+with `--build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` for a
+smaller CPU-only PyTorch installation.
 
 Replace `REGISTRY` and `TAG` in `k8s/rayjob-breaker.yaml`. The worker lands on
 the `smaas-gpu-burst` Karpenter node pool and writes through the existing
