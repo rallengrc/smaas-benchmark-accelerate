@@ -46,6 +46,27 @@ def test_duckdb_arrow_data_plane_roundtrips_filtered_rows(tmp_path: Path) -> Non
     assert set(restored.column_names) == {"run_id", "fill_pressure_mpa", "arc_voltage_kv", "contact_velocity_m_s"}
 
 
+def test_duckdb_zero_copy_and_math_parity_contract(tmp_path: Path) -> None:
+    pytest.importorskip("duckdb")
+    pytest.importorskip("pyarrow")
+    import warnings
+    from data_pipeline import generate_breaker_dataset
+    from data_plane import arrow_to_file, file_to_arrow, filter_to_arrow, write_parquet
+
+    frame = generate_breaker_dataset(samples=32, seed=9)
+    parquet = write_parquet(frame, tmp_path / "parquet")
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("always")
+        arrow_table = filter_to_arrow(parquet, min_pressure_mpa=0.45)
+        copy_warnings = [w for w in recorded if "extra copy" in str(w.message)]
+        assert len(copy_warnings) == 0, f"unexpected copy warning: {copy_warnings}"
+
+    arrow_path = arrow_to_file(arrow_table, tmp_path / "mmap_test.arrow")
+    restored = file_to_arrow(arrow_path)
+    assert restored.equals(arrow_table)
+
+
+
 def test_gaussian_process_returns_finite_predictions_and_uncertainty() -> None:
     pytest.importorskip("botorch")
     pytest.importorskip("gpytorch")

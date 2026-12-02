@@ -15,6 +15,7 @@ class GPConfig:
     epochs: int = 20
     device: str = "auto"
     seed: int = 1234
+    num_threads: int | None = None
 
 
 @dataclass
@@ -60,6 +61,8 @@ def fit_surrogate(frame: pd.DataFrame, config: GPConfig) -> FittedSurrogate:
 
     if config.epochs < 1:
         raise ValueError("epochs must be positive")
+    if config.num_threads is not None and config.num_threads > 0:
+        torch.set_num_threads(config.num_threads)
     torch.manual_seed(config.seed)
     features = frame[FEATURE_COLUMNS].to_numpy(dtype=np.float64)
     targets = frame[TARGET_COLUMNS].to_numpy(dtype=np.float64)
@@ -72,8 +75,8 @@ def fit_surrogate(frame: pd.DataFrame, config: GPConfig) -> FittedSurrogate:
 
     device_name = resolve_device(config.device)
     device = torch.device(device_name)
-    x = torch.from_numpy((features - feature_min) / feature_range).to(device=device, dtype=torch.float64)
-    y = torch.from_numpy((targets - target_mean) / target_scale).to(device=device, dtype=torch.float64)
+    x = torch.from_numpy((features - feature_min) / feature_range).to(device=device, dtype=torch.float64).contiguous()
+    y = torch.from_numpy((targets - target_mean) / target_scale).to(device=device, dtype=torch.float64).contiguous()
     model = SingleTaskGP(x, y).to(device)
     mll = ExactMarginalLogLikelihood(model.likelihood, model)
     fit_gpytorch_mll(mll, optimizer_kwargs={"options": {"maxiter": config.epochs}})

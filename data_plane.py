@@ -21,16 +21,11 @@ def filter_to_arrow(parquet_path: Path | str, min_pressure_mpa: float):
 
     pressure = float(min_pressure_mpa)
     with duckdb.connect(database=":memory:") as connection:
-        relation = connection.execute(
-            """
-            SELECT run_id, fill_pressure_mpa, arc_voltage_kv, contact_velocity_m_s
-            FROM read_parquet(?)
-            WHERE fill_pressure_mpa >= ?
-            ORDER BY run_id
-            """,
-            [Path(parquet_path).as_posix(), pressure],
+        query = (
+            "SELECT run_id, fill_pressure_mpa, arc_voltage_kv, contact_velocity_m_s "
+            "FROM read_parquet(?) WHERE fill_pressure_mpa >= ? ORDER BY run_id"
         )
-        return relation.to_arrow_table()
+        return connection.sql(query, params=[Path(parquet_path).as_posix(), pressure]).to_arrow_table()
 
 
 def arrow_to_file(table, path: Path | str) -> Path:
